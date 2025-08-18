@@ -16,6 +16,8 @@ class Partida {
     var vencedor: TipoJogador? = null
         private set
 
+    private val MAX_DEPTH = 3 // limite da recursão para não travar
+
     fun jogadaJogador(linha: Int, coluna: Int) {
         if (fimDeJogo) return
 
@@ -31,18 +33,40 @@ class Partida {
 
     fun jogadaGato() {
         if (fimDeJogo) return
-        val posGato = gatoLinha to gatoColuna
-        val proxPasso = melhorCaminho(posGato, bloqueadas)
 
-        if (proxPasso != null) {
-            // Atualiza posição do gato no tabuleiro
+        var melhorScore = Int.MIN_VALUE
+        var melhorMovimento: Pair<Int, Int>? = null
+
+        for ((l, c) in movimentosGato()) {
+            val oldLinha = gatoLinha
+            val oldColuna = gatoColuna
+
             tabuleiro.celulas[gatoLinha][gatoColuna].estado = EstadoCelula.VAZIA
-            gatoLinha = proxPasso.first
-            gatoColuna = proxPasso.second
+            gatoLinha = l
+            gatoColuna = c
+            tabuleiro.celulas[l][c].estado = EstadoCelula.GATO
+
+            val score = minimax(0, false)
+
+            // desfaz
+            tabuleiro.celulas[l][c].estado = EstadoCelula.VAZIA
+            gatoLinha = oldLinha
+            gatoColuna = oldColuna
             tabuleiro.celulas[gatoLinha][gatoColuna].estado = EstadoCelula.GATO
-            
-            
-            if ((proxPasso)) {
+
+            if (score > melhorScore) {
+                melhorScore = score
+                melhorMovimento = l to c
+            }
+        }
+
+        if (melhorMovimento != null) {
+            tabuleiro.celulas[gatoLinha][gatoColuna].estado = EstadoCelula.VAZIA
+            gatoLinha = melhorMovimento.first
+            gatoColuna = melhorMovimento.second
+            tabuleiro.celulas[gatoLinha][gatoColuna].estado = EstadoCelula.GATO
+
+            if (naBorda(melhorMovimento)) {
                 fimDeJogo = true
                 vencedor = TipoJogador.GATO
                 println("Gato venceu! Chegou à borda.")
@@ -50,108 +74,64 @@ class Partida {
                 vez = VezJogador.VEZ_JOGADOR
             }
         } else {
-            // Gato cercado: jogador venceu
             fimDeJogo = true
             vencedor = TipoJogador.JOGADOR
-            println("Jogador venceu! Gato cercado sem movimentos.")
+            println("Jogador venceu! Gato cercado.")
         }
     }
 
-    fun melhorCaminho(
-        posGato: Pair<Int, Int>,
-        bloqueadas: Set<Pair<Int, Int>>
-    ): Pair<Int, Int>? {
-        val fila = ArrayDeque<Pair<Int, Int>>()
-        val visitados = Array(tabuleiro.tamanho) { BooleanArray(tabuleiro.tamanho) }
-        val pais = Array(tabuleiro.tamanho) { arrayOfNulls<Pair<Int, Int>?>(tabuleiro.tamanho) }
+    // ---------- FUNÇÕES DO MINIMAX ----------
 
-        fila.add(posGato)
-        visitados[posGato.first][posGato.second] = true
-
-        while (fila.isNotEmpty()) {
-            val atual = fila.removeFirst()
-
-            if (naBorda(atual)) {
-                // Reconstruir o caminho
-                var passo = atual
-                var anterior = pais[passo.first][passo.second]
-                var ultimo = passo
-
-                // Voltar até o filho direto do gato (posGato)
-                while (anterior != null && anterior != posGato) {
-                    ultimo = anterior
-                    anterior = pais[anterior.first][anterior.second]
-                }
-                return ultimo // Próximo passo do gato
-            }
-
-            for (vizinho in vizinhos(atual)) {
-                val (x, y) = vizinho
-                if (!visitados[x][y] && vizinho !in bloqueadas) {
-                    visitados[x][y] = true
-                    pais[x][y] = atual
-                    fila.add(vizinho)
-                }
-            }
-        }
-        return null
-    }
-
-
-    fun naBorda(pos: Pair<Int, Int>): Boolean {
-        val (x, y) = pos
-        return x == 0 || y == 0 || x == tabuleiro.tamanho - 1 || y == tabuleiro.tamanho - 1
-    }
-
-    fun vizinhos(pos: Pair<Int, Int>): List<Pair<Int, Int>> {
-        val (x, y) = pos
-        val direcoes = listOf(
-            -1 to 0,
-            1 to 0,
-            0 to -1,
-            0 to 1
+    private fun avaliarEstado(): Int {
+        // Distância mínima até a borda
+        val distBorda = minOf(
+            gatoLinha, gatoColuna,
+            tabuleiro.tamanho - 1 - gatoLinha,
+            tabuleiro.tamanho - 1 - gatoColuna
         )
-        return direcoes.map { (dx, dy) -> x + dx to y + dy }
-            .filter { (nx, ny) -> nx in 0 until tabuleiro.tamanho && ny in 0 until tabuleiro.tamanho }
-    }
 
+        val movimentos = movimentosGato().size
 
-    fun terminou(): Boolean {
-        return gatoLinha == 0 || gatoLinha == tabuleiro.tamanho - 1 ||
-                gatoColuna == 0 || gatoColuna == tabuleiro.tamanho - 1 ||
-                movimentosGato().isEmpty()
-    }
-
-    private fun movimentosGato(): List<Pair<Int, Int>> {
-        val direcoes = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
-        return direcoes.map { (dx, dy) -> gatoLinha + dx to gatoColuna + dy }
-            .filter { (l, c) ->
-                l in 0 until tabuleiro.tamanho &&
-                        c in 0 until tabuleiro.tamanho &&
-                        tabuleiro.celulas[l][c].estado == EstadoCelula.VAZIA
-            }
+        // Quanto menor a distância e mais movimentos -> melhor pro gato
+        return (10 - distBorda) + movimentos
     }
 
     private fun minimax(profundidade: Int, maximizando: Boolean): Int {
-        if(terminou()) {
-            return when(vencedor()) {
-                TipoJogador.GATO -> 10 - profundidade
-                TipoJogador.JOGADOR -> profundidade - 10
-                else -> 0
+        if (terminou() || profundidade == MAX_DEPTH) {
+            return when {
+                terminou() -> {
+                    when (vencedor()) {
+                        TipoJogador.GATO -> 100 - profundidade
+                        TipoJogador.JOGADOR -> profundidade - 100
+                        else -> 0
+                    }
+                }
+                else -> avaliarEstado()
             }
         }
 
         val movimentos = movimentosGato()
-        if (movimentos.isEmpty()) return 0
+        if (movimentos.isEmpty()) return -100
 
-        if (maximizando){
+        if (maximizando) {
             var melhor = Int.MIN_VALUE
             for ((l, c) in movimentos) {
+                val oldLinha = gatoLinha
+                val oldColuna = gatoColuna
+
                 tabuleiro.celulas[gatoLinha][gatoColuna].estado = EstadoCelula.VAZIA
+                gatoLinha = l
+                gatoColuna = c
                 tabuleiro.celulas[l][c].estado = EstadoCelula.GATO
+
                 val score = minimax(profundidade + 1, false)
+
+                // desfaz
                 tabuleiro.celulas[l][c].estado = EstadoCelula.VAZIA
+                gatoLinha = oldLinha
+                gatoColuna = oldColuna
                 tabuleiro.celulas[gatoLinha][gatoColuna].estado = EstadoCelula.GATO
+
                 melhor = maxOf(melhor, score)
             }
             return melhor
@@ -171,12 +151,32 @@ class Partida {
         }
     }
 
+    fun terminou(): Boolean {
+        return gatoLinha == 0 || gatoLinha == tabuleiro.tamanho - 1 ||
+                gatoColuna == 0 || gatoColuna == tabuleiro.tamanho - 1 ||
+                movimentosGato().isEmpty()
+    }
+
     fun vencedor(): TipoJogador? {
         if (!terminou()) return null
-        return if (gatoLinha == 0 || gatoLinha == tabuleiro.tamanho - 1 ||
-            gatoColuna == 0 || gatoColuna == tabuleiro.tamanho - 1)
+        return if (naBorda(gatoLinha to gatoColuna))
             TipoJogador.GATO
         else
             TipoJogador.JOGADOR
+    }
+
+    private fun movimentosGato(): List<Pair<Int, Int>> {
+        val direcoes = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+        return direcoes.map { (dx, dy) -> gatoLinha + dx to gatoColuna + dy }
+            .filter { (l, c) ->
+                l in 0 until tabuleiro.tamanho &&
+                        c in 0 until tabuleiro.tamanho &&
+                        tabuleiro.celulas[l][c].estado == EstadoCelula.VAZIA
+            }
+    }
+
+    fun naBorda(pos: Pair<Int, Int>): Boolean {
+        val (x, y) = pos
+        return x == 0 || y == 0 || x == tabuleiro.tamanho - 1 || y == tabuleiro.tamanho - 1
     }
 }
